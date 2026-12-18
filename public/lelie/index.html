@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#050403">
+<title>Lelie</title>
+<link rel="icon" href="data:,">
+<style>
+html, body { margin: 0; height: 100%; background: #050403; overflow: hidden; }
+#lelie { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: pan-y pinch-zoom; }
+</style>
+</head>
+<body>
+<canvas id="lelie"></canvas>
+<script>
+const SECONDEN = 26;
+const TAU = Math.PI * 2;
+const RAMP = " .,:;~=+*%#&@";
+const PHRASE = "Ik hou van je ";
+const WORDS = [[0, 2], [3, 3], [7, 3], [11, 2]];
+const BLOOM = 2.62;
+const mix = (a, b, t) => a + (b - a) * t;
+const clamp = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+
+function along(p, t) {
+  const n = p.length - 1, f = Math.min(t * n, n - 1e-6), i = Math.floor(f), k = f - i;
+  const a = p[Math.max(i - 1, 0)], b = p[i], c = p[i + 1], d = p[Math.min(i + 2, n)];
+  return b.map((_, j) => 0.5 * (2 * b[j] + (c[j] - a[j]) * k + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * k * k + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * k * k * k));
+}
+function shade(stops, t) {
+  for (let i = 1; i < stops.length; i++) if (t <= stops[i][0]) {
+    const a = stops[i - 1], b = stops[i], k = (t - a[0]) / (b[0] - a[0]);
+    return [mix(a[1], b[1], k), mix(a[2], b[2], k), mix(a[3], b[3], k)];
+  }
+  return stops[stops.length - 1].slice(1);
+}
+
+const OPEN = [[.03, 0], [.12, .26], [.34, .5], [.66, .7], [.99, .72], [1.22, .52], [1.25, .24], [1.12, .14]];
+const BUD = [[.03, 0], [.13, .26], [.2, .52], [.22, .78], [.18, 1.0], [.11, 1.18], [.05, 1.3], [.02, 1.38]];
+const INNER = [[0, 120, 20, 110], [.36, 196, 40, 160], [.47, 236, 90, 180], [.56, 255, 190, 190], [.64, 255, 208, 140], [.78, 255, 160, 40], [1, 226, 98, 16]];
+
+function petal(open) {
+  const U = 150, V = 58, pos = [], out = [];
+  const line = OPEN.map((p, i) => [mix(BUD[i][0], p[0], open), mix(BUD[i][1], p[1], open)]);
+  for (let i = 0; i <= U; i++) {
+    const u = i / U, c = along(line, u), e = along(line, Math.min(u + .01, 1)), b = along(line, Math.max(u - .01, 0));
+    let tr = e[0] - b[0], ty = e[1] - b[1]; const l = Math.hypot(tr, ty) || 1; tr /= l; ty /= l;
+    const w = (.03 + .285 * Math.pow(Math.sin(Math.PI * Math.pow(u, .9)), 1.15)) * mix(.62, 1, open) * (1 - .95 * Math.pow(u, 12));
+    for (let j = 0; j <= V; j++) {
+      const v = j / V * 2 - 1, cup = w * v * v * mix(.75, .28, open * u) + .03 * open * Math.sin(u * 15 + v * 2) * v * v;
+      pos.push([c[0] - ty * cup, BLOOM + c[1] + tr * cup, w * v]);
+    }
+  }
+  const at = (i, j) => pos[i * (V + 1) + j];
+  for (let i = 0; i < U; i++) for (let j = 0; j < V; j++) {
+    const p = at(i, j), a = at(i + 1, j), b = at(i, j + 1), u = i / U, v = j / V * 2 - 1;
+    const ax = a[0] - p[0], ay = a[1] - p[1], az = a[2] - p[2], bx = b[0] - p[0], by = b[1] - p[1], bz = b[2] - p[2];
+    let nx = by * az - bz * ay, ny = bz * ax - bx * az, nz = bx * ay - by * ax; const l = Math.hypot(nx, ny, nz) || 1;
+    const col = shade(INNER, clamp(u + .2 * v * v - .02));
+    const curl = Math.abs(Math.sin(u * 13 + 2.6 * Math.sin(v * 4.2 + u * 3))), gold = u > .5 && curl < .16 ? .3 : 0;
+    const rib = Math.abs(v) < .07 ? -.16 : Math.abs(v) > .86 ? -.22 : 0;
+    out.push(p[0], p[1], p[2], nx / l, ny / l, nz / l, col[0], col[1], col[2], gold + rib);
+  }
+  return out;
+}
+
+const LEAVES = [[1.86, -8, 1.02, .27, 48, 62], [1.5, 172, .92, .26, 40, 50], [1.34, 78, .78, .23, 52, 60], [1.12, 12, .9, .25, 38, 48], [1.02, 200, 1.0, .25, 44, 66], [.95, 285, .85, .25, 46, 60]];
+for (let i = 0; i < 11; i++) { const k = i / 10; LEAVES.push([mix(.8, .04, k), 40 + i * 137.5, mix(1.12, 1.4, (i * .37) % 1), mix(.27, .33, (i * .61) % 1), mix(46, 14, k), mix(66, 44, k)]); }
+const stemX = (y) => -.13 * Math.pow(clamp(1 - y / BLOOM), 1.6);
+
+function plant() {
+  const out = [];
+  for (let y = -.12; y < BLOOM + .04; y += .011) for (let a = 0; a < 14; a++) {
+    const t = a / 14 * TAU, c = Math.cos(t), s = Math.sin(t), r = .042 + .03 * clamp((y - BLOOM + .12) * 8), f = clamp(y / BLOOM);
+    out.push(stemX(y) + c * r, y, s * r, c, 0, s, mix(50, 130, f), mix(92, 150, f), mix(28, 42, f), 0);
+  }
+  for (const [y0, deg, len, wid, up, bend] of LEAVES) {
+    const az = deg * Math.PI / 180, ca = Math.cos(az), sa = Math.sin(az), U = 110, V = 50, tint = .82 + .42 * ((deg * .0137 + 3) % 1); let r = .02, y = y0;
+    for (let i = 0; i < U; i++) {
+      const u = i / U, e = (up - bend * 1.35 * u * u - bend * .25 * u) * Math.PI / 180, tr = Math.cos(e), ty = Math.sin(e);
+      r += tr * len / U; y += ty * len / U;
+      const s = clamp((u - .2) / .8), w = Math.max(.02, wid * Math.pow(Math.sin(Math.PI * Math.pow(s, .68)), .85));
+      const glow = (.52 + .5 * Math.exp(-Math.max(0, BLOOM - y) * .7)) * tint;
+      for (let j = 0; j < V; j++) {
+        if (w < .03 && j % 5) continue;
+        const v = (j + .5) / V * 2 - 1, fold = .26 * w * Math.abs(v), n0 = -.3 * Math.sign(v), q = Math.hypot(1, n0);
+        const R = r - ty * fold, Y = y + tr * fold, Z = w * v, nr = -ty / q, ny = tr / q, nz = n0 / q;
+        const vein = Math.abs(v) < .07 ? .3 : Math.abs(v) > .88 ? -.2 : Math.abs(Math.sin(v * 8.5)) < .2 ? .12 : 0;
+        out.push(stemX(y0) + R * ca - Z * sa, Y, R * sa + Z * ca, nr * ca - nz * sa, ny, nr * sa + nz * ca, mix(96, 150, tint - .5) * glow, 178 * glow, 48 * glow, vein + Math.min(.1, (glow - .8) * .5));
+      }
+    }
+  }
+  return out;
+}
+
+function threads() {
+  const out = [], dot = (x, y, z, r, c, g) => { for (let k = 0; k < 6; k++) { const t = k / 6 * TAU; out.push(x + Math.cos(t) * r, y + Math.sin(t) * r, z, 0, 0, 0, c[0], c[1], c[2], g); } };
+  const curl = (az, pts, cx, cy, r0, a0, dir, turns) => {
+    const ca = Math.cos(az), sa = Math.sin(az), all = [];
+    for (let i = 0; i < 150; i++) all.push(along(pts, i / 149));
+    for (let i = 0; i < 110; i++) { const k = i / 110, a = a0 + dir * k * turns * TAU, r = r0 * (1 - .8 * k); all.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); }
+    all.forEach((p, i) => dot(p[0] * ca, BLOOM + p[1], p[0] * sa, .009, [255, mix(150, 225, (Math.sin(i * .5) + 1) / 2), 70], 1));
+  };
+  curl(0, [[0, .3], [-.08, .8], [-.36, 1.12], [-.45, 1.45], [-.3, 1.7], [-.1, 1.76], [.04, 1.78]], .04, 1.6, .18, Math.PI / 2, -1, 1.35);
+  curl(.9, [[0, .3], [.04, .75], [.22, 1.02], [.33, 1.24], [.3, 1.4], [.2, 1.45]], .2, 1.29, .16, Math.PI / 2, 1, 1.3);
+  curl(3.9, [[0, .3], [.05, .7], [.2, .95], [.36, 1.1], [.42, 1.26], [.34, 1.36]], .33, 1.22, .14, Math.PI / 2, 1, 1.25);
+  for (let k = 0; k < 7; k++) {
+    const az = k / 7 * TAU + .3, h = .82 + .12 * ((k * .6) % 1), p = [[.02, .15], [.06, .5], [.15, h - .08], [.21, h]];
+    for (let i = 0; i < 50; i++) { const q = along(p, i / 49); dot(q[0] * Math.cos(az), BLOOM + q[1], q[0] * Math.sin(az), .011, [255, 190, 120], .75); }
+    for (let m = 0; m < 4; m++) dot(.21 * Math.cos(az), BLOOM + h, .21 * Math.sin(az), .012 * m, [255, 225, 95], 1);
+  }
+  return out;
+}
+
+class Lelie {
+  constructor(root, canvas) { this.root = root; this.cv = canvas; }
+  down = (e) => { this.drag = e.clientX; this.push = 0; try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {} this.cv.style.cursor = 'grabbing'; };
+  move = (e) => { if (this.drag == null) return; const d = (e.clientX - this.drag) * .007; this.drag = e.clientX; this.angle -= d; this.push = -d * 30; this.dirty = true; };
+  up = () => { this.drag = null; if (this.cv) this.cv.style.cursor = 'grab'; };
+
+  start() {
+    this.angle = 0; this.push = 0; this.drag = null;
+    this.still = matchMedia('(prefers-reduced-motion: reduce)');
+    this.onStill = () => { this.push = 0; this.bloom = 1; this.setPetal(1); this.dirty = true; };
+    this.still.addEventListener('change', this.onStill);
+    this.bloom = this.still.matches ? 1 : 0;
+    this.plant = new Float32Array(plant()); this.threads = new Float32Array(threads());
+    this.setPetal(this.bloom);
+    this.sparks = Array.from({ length: 26 }, (_, i) => ({ t: i / 26, a: i * 2.4, r: .05 + .3 * ((i * .618) % 1), s: .1 + .1 * ((i * .37) % 1) }));
+    this.glow = document.createElement('canvas');
+    this.watch = new ResizeObserver(() => this.size()); this.watch.observe(this.root); this.size();
+    let last = 0, start = 0;
+    const tick = (now) => {
+      this.raf = requestAnimationFrame(tick);
+      if (now - last < 30) return;
+      const dt = Math.min((now - last) / 1000, .1); last = now; start = start || now;
+      if (this.still.matches) { if (this.dirty) this.draw(0); return; }
+      if (this.bloom < 1) { const k = clamp((now - start - 500) / 3600); this.bloom = k * k * (3 - 2 * k); this.setPetal(this.bloom); }
+      if (this.drag == null) { this.angle += dt * (TAU / SECONDEN + this.push); this.push *= Math.exp(-dt * 2.2); }
+      this.draw(dt);
+    };
+    this.draw(0); this.raf = requestAnimationFrame(tick);
+  }
+  setPetal(open) { this.petal = new Float32Array(petal(open)); }
+
+  size() {
+    const w = this.root.clientWidth, h = this.root.clientHeight; if (!w || !h) return;
+    const d = Math.min(window.devicePixelRatio || 1, 3);
+    this.cv.width = Math.round(w * d); this.cv.height = Math.round(h * d);
+    this.unit = Math.min(h / 5.35, w / 3.05) * d;
+    this.ch = Math.max(this.unit / 22, Math.min(this.unit / 17, 8.6 * d)); this.cw = this.ch * .6;
+    this.cols = Math.ceil(this.cv.width / this.cw); this.rows = Math.ceil(this.cv.height / this.ch);
+    const n = this.cols * this.rows * 4;
+    this.zb = new Float32Array(n); this.lum = new Float32Array(n); this.rgb = new Float32Array(n * 3);
+    this.cell = new Float32Array(this.cols * this.rows * 5); this.letter = new Uint8Array(this.cols * this.rows);
+    this.glow.width = Math.ceil(this.cv.width / 10); this.glow.height = Math.ceil(this.cv.height / 10);
+    this.dirty = true; if (this.petal) this.draw(0);
+  }
+
+  project(x, y, z) {
+    const Y = y - 1.98, y2 = Y * .927 - z * .375, z2 = Y * .375 + z * .927, f = 9 / (9 - z2);
+    return [x * f, y2 * f, z2];
+  }
+
+  plot(pts, turn, scale, kind) {
+    const c = Math.cos(turn), s = Math.sin(turn), W = this.cols * 2, H = this.rows * 2;
+    const sx = this.unit / this.cw * 2, sy = this.unit / this.ch * 2, ox = W / 2, oy = H / 2, { zb, lum, rgb } = this, lift = .25 + .75 * this.bloom;
+    for (let i = 0; i < pts.length; i += 10) {
+      const px = pts[i] * scale, pz = pts[i + 2] * scale, py = kind === 2 ? BLOOM + (pts[i + 1] - BLOOM) * lift : pts[i + 1], x = px * c - pz * s, z = px * s + pz * c, Y = py - 1.98;
+      const z2 = Y * .375 + z * .927, f = 9 / (9 - z2);
+      const gx = (ox + x * f * sx) | 0, gy = (oy - (Y * .927 - z * .375) * f * sy) | 0;
+      if (gx < 0 || gy < 0 || gx >= W || gy >= H) continue;
+      const k = gy * W + gx; if (z2 <= zb[k]) continue; zb[k] = z2;
+      let r = pts[i + 6], g = pts[i + 7], b = pts[i + 8], L;
+      if (kind === 2) L = pts[i + 9];
+      else {
+        const n0 = pts[i + 3] * c - pts[i + 5] * s, n2 = pts[i + 3] * s + pts[i + 5] * c, n1 = pts[i + 4];
+        const face = n1 * .375 + n2 * .927, side = face < 0 ? -1 : 1;
+        const lit = Math.max(0, side * (n0 * -.38 + n1 * .62 + n2 * .68));
+        if (kind === 1) {
+          const heart = Math.exp(-(px * px + pz * pz) * 3.2);
+          if (side > 0) L = .3 + .5 * lit + .22 * heart + pts[i + 9];
+          else { L = .2 + .42 * lit + pts[i + 9] * .6; r = 226; g = 122; b = 28; }
+        } else L = .12 + .52 * lit + pts[i + 9];
+      }
+      lum[k] = L < .08 ? .08 : L > 1 ? 1 : L; rgb[k * 3] = r; rgb[k * 3 + 1] = g; rgb[k * 3 + 2] = b;
+    }
+  }
+
+  draw(dt) {
+    if (!this.zb || !this.petal) return; this.dirty = false;
+    const g = this.cv.getContext('2d'), { cols, rows, cw, ch, zb, lum, rgb } = this, W = cols * 2, a = this.angle;
+    zb.fill(-99);
+    this.plot(this.plant, a, 1, 0);
+    for (let k = 0; k < 6; k++) this.plot(this.petal, a + k * TAU / 6 + .26, k % 2 ? .94 : 1.04, 1);
+    this.plot(this.threads, a, .15 + .85 * this.bloom, 2);
+
+    g.globalCompositeOperation = 'source-over'; g.fillStyle = '#050403'; g.fillRect(0, 0, this.cv.width, this.cv.height);
+    g.font = '700 ' + ch * 1.04 + 'px ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", "Courier New", monospace';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    const { cell, letter } = this; letter.fill(0);
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      let n = 0, L = 0, r = 0, gr = 0, b = 0, z = 0;
+      for (let q = 0; q < 4; q++) {
+        const k = (y * 2 + (q >> 1)) * W + x * 2 + (q & 1); if (zb[k] === -99) continue;
+        n++; L += lum[k]; r += rgb[k * 3]; gr += rgb[k * 3 + 1]; b += rgb[k * 3 + 2]; z += zb[k];
+      }
+      const c = (y * cols + x) * 5, m = n || 1;
+      cell[c] = n ? L / n : -1; cell[c + 1] = (r / m) | 0; cell[c + 2] = (gr / m) | 0; cell[c + 3] = (b / m) | 0; cell[c + 4] = n === 4 ? z / 4 : 99;
+    }
+    for (let y = 0; y < rows; y++) {
+      const shift = (y * 5) % PHRASE.length;
+      for (let x0 = -shift; x0 < cols; x0 += PHRASE.length) for (const [from, len] of WORDS) {
+        const x = x0 + from; if (x < 1 || x + len >= cols) continue;
+        let fits = true;
+        for (let i = 0; i < len && fits; i++) {
+          const z = cell[(y * cols + x + i) * 5 + 4];
+          fits = z !== 99 && (!i || Math.abs(z - cell[(y * cols + x + i - 1) * 5 + 4]) < .09);
+        }
+        if (fits) for (let i = 0; i < len; i++) letter[y * cols + x + i] = PHRASE.charCodeAt(from + i);
+      }
+      for (let x = 1; x < cols - 1; x++) { const k = y * cols + x; if (!letter[k] && letter[k - 1] > 32 && letter[k + 1] > 32) letter[k] = 32; }
+    }
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const k = y * cols + x, c = k * 5, t = cell[c], ch1 = letter[k]; if (t < 0 || ch1 === 32) continue;
+      const full = cell[c + 4] !== 99 ? 1 : .7;
+      const glyph = ch1 ? String.fromCharCode(ch1) : RAMP[Math.max(1, Math.min(RAMP.length - 1, Math.round(t * full * (RAMP.length - 1))))];
+      const v = ch1 ? .3 + .95 * t : .5 + .62 * t;
+      g.fillStyle = 'rgb(' + (Math.min(255, cell[c + 1] * v) & 252) + ',' + (Math.min(255, cell[c + 2] * v) & 252) + ',' + (Math.min(255, cell[c + 3] * v) & 252) + ')';
+      g.fillText(glyph, (x + .5) * cw, (y + .5) * this.ch);
+    }
+    for (const s of this.sparks) {
+      s.t = (s.t + dt * s.s) % 1; const w = s.a + s.t * 1.6 + a, rr = s.r * (1 + s.t), p = this.project(Math.cos(w) * rr, BLOOM + .6 + s.t * 1.35, Math.sin(w) * rr);
+      const x = Math.floor((this.cv.width / 2 + p[0] * this.unit) / cw), y = Math.floor((this.cv.height / 2 - p[1] * this.unit) / ch), l = Math.sin(Math.PI * s.t) * this.bloom;
+      g.fillStyle = 'rgba(255,200,90,' + l.toFixed(2) + ')'; g.fillText(l > .8 ? '*' : l > .45 ? '+' : '.', (x + .5) * cw, (y + .5) * ch);
+    }
+    const s = this.glow, sg = s.getContext('2d'); sg.globalCompositeOperation = 'copy'; sg.imageSmoothingQuality = 'high'; sg.drawImage(this.cv, 0, 0, s.width, s.height);
+    g.globalCompositeOperation = 'lighter'; g.imageSmoothingEnabled = true; g.globalAlpha = .55; g.drawImage(s, 0, 0, this.cv.width, this.cv.height); g.globalAlpha = 1;
+  }
+}
+
+const canvas = document.getElementById('lelie');
+const lelie = new Lelie(canvas, canvas);
+canvas.addEventListener('pointerdown', lelie.down);
+canvas.addEventListener('pointermove', lelie.move);
+canvas.addEventListener('pointerup', lelie.up);
+canvas.addEventListener('pointercancel', lelie.up);
+lelie.start();
+</script>
+</body>
+</html>
